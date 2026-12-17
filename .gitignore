@@ -1,0 +1,20 @@
+# 打包好的程序放在 GitHub Release 里，不进仓库
+*.exe
+
+# 个人存档、日志、备份
+kotone_save.json
+kotone_save.json.bak
+kotone.log
+*.bak
+*.bak_*
+main.py.bak_before_stability
+
+# Python / 打包产物
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+
+# 空的临时测试文件
+test_wardrobe.py
