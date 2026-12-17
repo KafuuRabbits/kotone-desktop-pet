@@ -6,7 +6,7 @@
 
 ## 下载
 
-到右边的 **Releases** 下载 `Kotone 桌宠.exe`，双击就能运行，不需要安装 Python。
+到 [Releases](https://github.com/wudimaidanglao/kotone-desktop-pet/releases/latest) 下载 `Kotone.exe`，双击就能运行，不需要安装 Python。
 
 > 第一次打开时 Windows 可能会弹出「已保护你的电脑」，点「更多信息 → 仍要运行」即可。
 > 存档保存在 `%LOCALAPPDATA%\KotonePet`。
