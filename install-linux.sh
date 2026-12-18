@@ -120,7 +120,17 @@ else
 fi
 PIP="$PY_BIN -m pip"
 run_pip() {
-    $PIP "$@" 2>/dev/null || { warn "默认源失败，改用清华镜像重试"; $PIP "$@" -i https://pypi.tuna.tsinghua.edu.cn/simple; }
+    # 优先正常安装；遇到 PEP 668（externally-managed-environment）时自动加 --break-system-packages
+    local out rc
+    out=$($PIP "$@" 2>&1); rc=$?
+    if [ $rc -eq 0 ]; then return 0; fi
+    if echo "$out" | grep -qi "externally-managed"; then
+        warn "检测到系统 Python 受保护（PEP 668），改用 --break-system-packages 重试"
+        $PIP "$@" --break-system-packages && return 0
+    fi
+    warn "默认源失败，改用清华镜像重试"
+    $PIP "$@" -i https://pypi.tuna.tsinghua.edu.cn/simple || \
+        $PIP "$@" -i https://pypi.tuna.tsinghua.edu.cn/simple --break-system-packages
 }
 if ! $PY_BIN -c "import PyQt6, PIL, numpy" 2>/dev/null; then
     if [ "$VENV_OK" = 1 ]; then
@@ -132,9 +142,9 @@ fi
 # cryptography 可选：用于加密保存 AI API key（装不上不影响运行）
 if ! $PY_BIN -c "import cryptography" 2>/dev/null; then
     if [ "$VENV_OK" = 1 ]; then
-        $PIP install cryptography -q 2>/dev/null || $PIP install cryptography -q -i https://pypi.tuna.tsinghua.edu.cn/simple 2>/dev/null || true
+        run_pip install cryptography -q >/dev/null 2>&1 || true
     else
-        $PIP install --user cryptography -q 2>/dev/null || $PIP install --user cryptography -q -i https://pypi.tuna.tsinghua.edu.cn/simple 2>/dev/null || true
+        run_pip install --user cryptography -q >/dev/null 2>&1 || true
     fi
 fi
 $PY_BIN -c "import PyQt6, PIL, numpy" 2>/dev/null || die "依赖校验失败（$PY_BIN 缺模块）"

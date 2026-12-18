@@ -489,6 +489,9 @@ def idle_seconds() -> float:
             secs = _gnome_idle_seconds()
             if secs is not None:
                 return secs
+            secs = _kde_idle_seconds()
+            if secs is not None:
+                return secs
             info = xs.XScreenSaverAllocInfo()
             if info and xs.XScreenSaverQueryInfo(dpy, libx.XDefaultRootWindow(dpy), info):
                 return min(8 * 3600.0, max(0.0, float(info.contents.idle)))
@@ -514,6 +517,24 @@ def _gnome_idle_seconds() -> Optional[float]:
             return max(0.0, int(m.group(1)) / 1000.0)
         if s.isdigit():
             return max(0.0, int(s) / 1000.0)
+    return None
+
+
+def _kde_idle_seconds() -> Optional[float]:
+    """KDE 的 org.freedesktop.ScreenSaver.GetSessionIdleTime（秒）。"""
+    out = _run(["dbus-send", "--session", "--print-reply",
+                "--dest=org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver",
+                "org.freedesktop.ScreenSaver.GetSessionIdleTime"], timeout=0.8)
+    if not out:
+        return None
+    import re
+    m = re.search(r"\b(?:uint32|uint64|int32)\s+(\d+)", out)
+    if m:
+        return max(0.0, float(m.group(1)))
+    for line in reversed(out.splitlines()):
+        s = line.strip()
+        if s.isdigit():
+            return max(0.0, float(s))
     return None
 
 

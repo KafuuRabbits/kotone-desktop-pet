@@ -11296,24 +11296,19 @@ class KotonePet(QWidget):
             return False
 
     def _setup_tray(self) -> None:
-        tray_ok = QSystemTrayIcon.isSystemTrayAvailable()
-        if IS_LINUX and tray_ok:
-            # GNOME 的“托盘可用”是个假象：插件注册了协议，但没有真正画图标（Qt 6 没内建
-            # StatusNotifier 客户端），所以要再看一眼有没有 XEmbed 托盘或 Indicator 宿主。
-            tray_ok = self._x11_tray_manager_available()
+        # Linux 上没有可用的 Qt 原生托盘（GNOME 的 StatusNotifier 需要 libappindicator，
+        # Qt 6 的 QSystemTrayIcon 在 xcb 下不会画图标），统一按“无托盘”处理，
+        # 靠右键菜单 + 快捷键操作，避免出现“日志说检测到托盘但用户看不到图标”的假象。
+        tray_ok = (not IS_LINUX) and QSystemTrayIcon.isSystemTrayAvailable()
         if IS_LINUX:
             self._linux_tray_checked = True
         # Linux 上托盘能不能用不影响右键菜单和快捷键；无论如何都发一次“无托盘”提示，
         # 区别只是提示前先等 4 秒。
         if not tray_ok:
             if IS_LINUX:
-                log.info("系统托盘不可用（GNOME 需要 AppIndicator 扩展），"
+                log.info("Linux 上不提供系统托盘图标（GNOME 需扩展、Qt6 也不画），"
                          "请用右键菜单或快捷键操作桌宠")
                 QTimer.singleShot(4000, self._show_linux_recovery_hint)
-        elif IS_LINUX:
-            log.info("检测到系统托盘（XEmbed / StatusNotifier）")
-            self._linux_show_help_hint()
-        if not tray_ok:
             return
         self._tray = QSystemTrayIcon(self._make_tray_icon(), self)
         self._tray.setToolTip("Kotone 圣诞棉花娃娃桌宠")
