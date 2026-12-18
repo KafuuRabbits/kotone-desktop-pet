@@ -621,7 +621,10 @@ def _hotkey_loop() -> None:
     x = None
     last_retry = 0.0
     while not _HOTKEY_STOP:
-        time.sleep(0.06)
+        try:
+            time.sleep(0.06)
+        except Exception:
+            continue
         if not _HOTKEY_CHECKS:
             continue
         if x is None:
@@ -694,6 +697,17 @@ def register_hotkey_listener(seq_text: str, callback) -> bool:
 _HOTKEY_LISTENERS: List[object] = []
 
 
+def stop_hotkey_listener() -> None:
+    """退出时调用：停掉轮询线程，避免主线程退出后子线程还在读 X 连接。"""
+    global _HOTKEY_STOP, _POLL_THREAD
+    _HOTKEY_STOP = True
+    try:
+        _HOTKEY_CHECKS.clear()
+    except Exception:
+        pass
+    _POLL_THREAD = None
+
+
 def unregister_all_hotkeys() -> None:
     """清空所有热键注册（改快捷键 / 退出时调用）；轮询线程本身留着，没有注册项时它会空转休眠。"""
     try:
@@ -710,8 +724,11 @@ def _autostart_file() -> str:
 
 
 def _autostart_command() -> str:
-    """自动启动命令：优先用桌面上的 launch-kotone.sh（它会带上 libxcb-cursor 的库路径）。"""
+    """自动启动命令：安装版用 ~/.local/bin/kotone-pet，其次桌面 launch-kotone.sh，最后源码直跑。"""
     import sys
+    installed = os.path.expanduser("~/.local/bin/kotone-pet")
+    if os.path.isfile(installed):
+        return installed
     launcher = os.path.expanduser("~/桌面/launch-kotone.sh")
     if os.path.isfile(launcher):
         return launcher

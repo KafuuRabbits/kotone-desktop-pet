@@ -10393,6 +10393,7 @@ class KotonePet(QWidget):
         self._last_click_affection_ts: float = 0.0
         self._autosave_timer: float = 0.0
         self.auto_hide_fullscreen: bool = True
+        self._linux_hint_shown: bool = False
         # 小助手设置与记录（喝水/久坐间隔为 0 表示关闭）
         self.water_interval_min: int = 45
         self.sit_interval_min: int = 60
@@ -10794,6 +10795,7 @@ class KotonePet(QWidget):
             self.display_height = saved_h
             self.target_display_height = saved_h
             self.auto_hide_fullscreen = bool(data.get("auto_hide_fullscreen", True))
+            self._linux_hint_shown = bool(data.get("linux_hint_shown", False))
             self.water_interval_min = int(data.get("water_interval_min", self.water_interval_min))
             self.sit_interval_min = int(data.get("sit_interval_min", self.sit_interval_min))
             self.last_checkin = str(data.get("last_checkin", ""))
@@ -10886,6 +10888,7 @@ class KotonePet(QWidget):
 
     def _save_state(self) -> None:
         data = {
+            "linux_hint_shown": bool(self._linux_hint_shown),
             "hunger": round(self.hunger, 2),
             "mood": round(self.mood, 2),
             "affection": int(self.affection),
@@ -11224,20 +11227,59 @@ class KotonePet(QWidget):
         return QIcon(pm)
 
     def _show_linux_recovery_hint(self) -> None:
-        """Linux 上没开托盘时给个提示：右键菜单 + 快捷键就能操作用。"""
+        """Linux 上没开托盘时给个提示：右键菜单 + 快捷键就能操作。"""
         try:
             self._show_bubble("按 " + self.hotkey_toggle + " 可以把我藏起来 / 叫出来♪", duration=4.0)
         except Exception:
             pass
         log.info("Linux 提示：%s 显示/隐藏，%s 打开待办；右键菜单里还有设置和退出",
                  self.hotkey_toggle, self.hotkey_todo)
+        if not self._linux_hint_shown:
+            # 只弹一次说明卡片：托盘缺失时这是新用户唯一能看到的“说明书”
+            self._linux_hint_shown = True
+            self._save_state()
+            try:
+                QTimer.singleShot(600, self.open_help)
+            except Exception:
+                pass
+
+    @staticmethod
+    def _x11_tray_manager_available() -> bool:
+        """检查 X11 上是否真有状态栏：XEmbed（_NET_SYSTEM_TRAY_S0）或 StatusNotifierWatcher 都算。"""
+        try:
+            import subprocess
+            for atom in ("_NET_SYSTEM_TRAY_S0",):
+                out = subprocess.run(["xprop", "-root", atom], capture_output=True, text=True, timeout=1.0)
+                if out.returncode == 0 and "not found" not in out.stdout:
+                    return True
+            # GNOME 的 AppIndicator 扩展：注册 StatusNotifierHost 就说明有托盘
+            out = subprocess.run(
+                ["dbus-send", "--session", "--print-reply", "--dest=org.kde.StatusNotifierWatcher",
+                 "/StatusNotifierWatcher", "org.freedesktop.DBus.Properties.Get",
+                 "string:org.kde.StatusNotifierWatcher", "string:IsStatusNotifierHostRegistered"],
+                capture_output=True, text=True, timeout=1.0)
+            if out.returncode == 0 and "boolean true" in out.stdout:
+                return True
+            return False
+        except Exception:
+            return False
 
     def _setup_tray(self) -> None:
-        if not QSystemTrayIcon.isSystemTrayAvailable():
+        tray_ok = QSystemTrayIcon.isSystemTrayAvailable()
+        if IS_LINUX and tray_ok:
+            # GNOME 的“托盘可用”是个假象：插件注册了协议，但没有真正画图标（Qt 6 没内建
+            # StatusNotifier 客户端），所以要再看一眼有没有 XEmbed 托盘或 Indicator 宿主。
+            tray_ok = self._x11_tray_manager_available()
+        # Linux 上托盘能不能用不影响右键菜单和快捷键；无论如何都发一次“无托盘”提示，
+        # 区别只是提示前先等 4 秒。
+        if not tray_ok:
             if IS_LINUX:
                 log.info("系统托盘不可用（GNOME 需要 AppIndicator 扩展），"
                          "请用右键菜单或快捷键操作桌宠")
                 QTimer.singleShot(4000, self._show_linux_recovery_hint)
+        elif IS_LINUX:
+            log.info("检测到系统托盘（XEmbed / StatusNotifier）")
+        if not tray_ok:
             return
         self._tray = QSystemTrayIcon(self._make_tray_icon(), self)
         self._tray.setToolTip("Kotone 圣诞棉花娃娃桌宠")
@@ -16352,6 +16394,9 @@ class KotonePet(QWidget):
         act_settings = QAction("⚙️ 设置…", menu)
         act_settings.triggered.connect(lambda _c=False: self.open_settings())
         menu.addAction(act_settings)
+        act_help = QAction("ⓘ 她能做什么", menu)
+        act_help.triggered.connect(lambda _c=False: self.open_help())
+        menu.addAction(act_help)
 
         menu.addSeparator()
 
@@ -16940,6 +16985,11 @@ class KotonePet(QWidget):
         self._spawn_golden_stars(count=5)
 
     def _quit_app(self) -> None:
+        if IS_LINUX:
+            try:
+                _linux.stop_hotkey_listener()
+            except Exception:
+                pass
         shutdown_sound_manager()
         self._save_state()
         if self._status_card is not None:
