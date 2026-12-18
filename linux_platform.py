@@ -506,14 +506,12 @@ def _gnome_idle_seconds() -> Optional[float]:
                timeout=0.8)
     if not out:
         return None
+    import re
     for line in reversed(out.splitlines()):
         s = line.strip()
-        if s.startswith("uint32") or s.startswith("uint64"):
-            try:
-                val = int(s.split()[-1])
-                return max(0.0, val / 1000.0)
-            except ValueError:
-                return None
+        m = re.search(r"\b(?:uint32|uint64|int32)\s+(\d+)", s)
+        if m:
+            return max(0.0, int(m.group(1)) / 1000.0)
         if s.isdigit():
             return max(0.0, int(s) / 1000.0)
     return None
@@ -536,6 +534,9 @@ def audio_peak() -> Optional[float]:
     val = None
     try:
         out = _run(["pactl", "list", "sink-inputs"], timeout=0.8)
+        if not out:
+            # 部分发行版只有 pulseaudio 的旧命令
+            out = _run(["pacmd", "list-sink-inputs"], timeout=0.8)
         if out:
             peaks: List[float] = []
             for line in out.splitlines():
@@ -556,6 +557,11 @@ def audio_peak() -> Optional[float]:
 
 
 # ---- 热键 ------------------------------------------------------------------
+
+def hotkey_supported_by_poller(seq_text: str) -> bool:
+    """供设置面板预检：这个快捷键在 Linux 轮询实现下能不能用。"""
+    return _resolve_hotkey(seq_text) is not None
+
 
 def _hotkey_keyname(word: str) -> Optional[str]:
     """把 Qt 的序列文字（Ctrl+Alt+K）里的键名转成 pynput 的 Key 名。"""
@@ -592,10 +598,8 @@ def _resolve_hotkey(seq_text: str):
             mods.append("meta")
         else:
             return None
-    if not (set(mods) & {"ctrl", "alt"}):
-        return None   # 轮询实现至少要带 Ctrl 或 Alt
-    if "meta" in mods:
-        return None
+    if not (set(mods) & {"ctrl", "alt", "meta"}):
+        return None   # 至少要带 Ctrl / Alt / Meta，避免把普通打字当快捷键
     key = _hotkey_keyname(parts[-1])
     if key is None:
         return None
@@ -642,10 +646,14 @@ def _hotkey_loop() -> None:
                 if not _keysym_pressed(x, keysym, raw):
                     continue
                 ok = True
-                for sym, label in ((0xFFE3, "ctrl"), (0xFFE9, "alt"), (0xFFE1, "shift")):
+                for sym, label in ((0xFFE3, "ctrl"), (0xFFE9, "alt"), (0xFFE1, "shift"),
+                                   (0xFFEB, "meta"), (0xFFE7, "meta")):
                     if label in mods and not _keysym_pressed(x, sym, raw):
                         ok = False
                         break
+                if ok and "meta" in mods and not (
+                        _keysym_pressed(x, 0xFFEB, raw) or _keysym_pressed(x, 0xFFE7, raw)):
+                    ok = False
                 if not ok:
                     continue
                 now = time.time()

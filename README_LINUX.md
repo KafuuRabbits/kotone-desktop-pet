@@ -47,3 +47,10 @@ bash install-linux.sh
 - GNOME 未装 AppIndicator 扩展时没有系统托盘图标 → 用右键菜单或快捷键
 - 全局快捷键只支持带 Ctrl/Alt 的组合（字母、数字、F1~F24）
 - 纯 Wayland 未单独适配（依赖 XWayland）
+
+## 其他发行版
+
+- 依赖都是通过 `pip` 装到程序目录里的 `.venv`（或 `--user`），不依赖系统 Python 包。
+- 需要系统提供：Python 3.10+、X11 库（多数桌面自带）。`libxcb-cursor0` 缺失时脚本会自动下载
+  到程序目录；下载不到时按提示用发行版包管理器安装即可。
+- 非 Debian 系若 `python3 -m venv` 不可用，脚本会自动退到 `--user` 安装。

@@ -148,7 +148,16 @@ if need_xcb_cursor; then
     ARCH="$(uname -m)"
     if [ "$ARCH" = "x86_64" ]; then
         URL="http://archive.ubuntu.com/ubuntu/pool/universe/x/xcb-util-cursor/libxcb-cursor0_0.1.1-4ubuntu1_amd64.deb"
-        if curl -fsSL --max-time 60 -o "$APP_DIR/libxcb-cursor0.deb" "$URL" 2>/dev/null \
+        fetch_deb() {
+            if command -v curl >/dev/null 2>&1; then
+                curl -fsSL --max-time 60 -o "$APP_DIR/libxcb-cursor0.deb" "$URL" 2>/dev/null
+            elif command -v wget >/dev/null 2>&1; then
+                wget -q --timeout=60 -O "$APP_DIR/libxcb-cursor0.deb" "$URL" 2>/dev/null
+            else
+                return 1
+            fi
+        }
+        if fetch_deb \
            && command -v dpkg-deb >/dev/null 2>&1 \
            && dpkg-deb -x "$APP_DIR/libxcb-cursor0.deb" "$LIB_DIR" 2>/dev/null \
            && [ -f "$LIB_DIR/usr/lib/x86_64-linux-gnu/libxcb-cursor.so.0" ]; then
@@ -156,10 +165,10 @@ if need_xcb_cursor; then
             ok "已下载 libxcb-cursor0 到 $LIB_DIR（由启动脚本通过 LD_LIBRARY_PATH 加载）"
         else
             rm -f "$APP_DIR/libxcb-cursor0.deb"
-            warn "下载失败；请手动执行：sudo apt install libxcb-cursor0"
+            warn "下载失败；请用系统包管理器安装 libxcb-cursor0（Debian/Ubuntu: sudo apt install libxcb-cursor0）"
         fi
     else
-        warn "架构 $ARCH 无预置包；请手动执行：sudo apt install libxcb-cursor0"
+        warn "架构 $ARCH 无预置包；请用系统包管理器安装 libxcb-cursor0（Debian/Ubuntu: sudo apt install libxcb-cursor0）"
     fi
 else
     ok "libxcb-cursor0 已存在"

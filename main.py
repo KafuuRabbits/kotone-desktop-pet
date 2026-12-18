@@ -25,6 +25,7 @@ import os
 import random
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -4550,6 +4551,29 @@ def audio_peak() -> Optional[float]:
     return float(min(1.0, max(0.0, val.value)))
 
 
+def open_local_folder(path: str) -> bool:
+    """在文件管理器里打开一个目录。Linux 用 xdg-open，找不到再退到 gio。"""
+    if IS_LINUX:
+        for cmd in (["xdg-open", path], ["gio", "open", path]):
+            try:
+                subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return True
+            except Exception:
+                continue
+        return False
+    return False
+
+
+def open_local_url(url: str) -> bool:
+    if IS_LINUX:
+        try:
+            subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return True
+        except Exception:
+            return False
+    return False
+
+
 def autostart_command() -> str:
     """开机自启动要执行的命令：打包版直接启动 exe，源码版用无黑框的 pythonw 启动 main.py。"""
     if IS_LINUX:
@@ -6464,6 +6488,9 @@ class SettingsWindow(_DraggableCard):
             for label, seq in (("显示 / 隐藏", hk_toggle), ("打开待办", hk_todo)):
                 if parse_hotkey(seq) is None:
                     return None, f"“{label}”的快捷键“{seq or '空'}”不能用：要带 Ctrl / Alt / Win，再加一个字母、数字或 F1~F24"
+                if IS_LINUX and _linux is not None and not _linux.hotkey_supported_by_poller(seq):
+                    return None, (f"“{label}”的快捷键“{seq}”在 Linux 下不支持："
+                                  "需要 Ctrl / Alt / Windows（Super）之一，再加字母、数字或 F1~F24")
             if hk_toggle == hk_todo:
                 return None, "两个快捷键不能一样哦"
         return {
@@ -16799,7 +16826,10 @@ class KotonePet(QWidget):
         root = os.path.join(APP_DIR, CLOTHES_DIR_NAME)
         os.makedirs(root, exist_ok=True)
         try:
-            os.startfile(root)      # type: ignore[attr-defined]
+            if sys.platform == "win32":
+                os.startfile(root)      # type: ignore[attr-defined]
+            elif not open_local_folder(root):
+                log.warning("没有可用的文件管理器来打开 %s", root)
         except Exception as exc:
             log.warning("打开 clothes 文件夹失败：%s", exc)
         self._show_bubble("照着「新衣服模板」放图片\n放好后右键「换衣服」里就有啦👗", duration=3.6)
