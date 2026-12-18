@@ -11226,6 +11226,17 @@ class KotonePet(QWidget):
         p.end()
         return QIcon(pm)
 
+    def _linux_show_help_hint(self) -> None:
+        """首次启动时弹出一次“她能做什么”说明卡片（有托盘也能看，之后不再弹）。"""
+        if self._linux_hint_shown:
+            return
+        self._linux_hint_shown = True
+        self._save_state()
+        try:
+            QTimer.singleShot(600, self.open_help)
+        except Exception:
+            pass
+
     def _show_linux_recovery_hint(self) -> None:
         """Linux 上没开托盘时给个提示：右键菜单 + 快捷键就能操作。"""
         try:
@@ -11234,14 +11245,7 @@ class KotonePet(QWidget):
             pass
         log.info("Linux 提示：%s 显示/隐藏，%s 打开待办；右键菜单里还有设置和退出",
                  self.hotkey_toggle, self.hotkey_todo)
-        if not self._linux_hint_shown:
-            # 只弹一次说明卡片：托盘缺失时这是新用户唯一能看到的“说明书”
-            self._linux_hint_shown = True
-            self._save_state()
-            try:
-                QTimer.singleShot(600, self.open_help)
-            except Exception:
-                pass
+        self._linux_show_help_hint()
 
     @staticmethod
     def _x11_tray_manager_available() -> bool:
@@ -11270,6 +11274,8 @@ class KotonePet(QWidget):
             # GNOME 的“托盘可用”是个假象：插件注册了协议，但没有真正画图标（Qt 6 没内建
             # StatusNotifier 客户端），所以要再看一眼有没有 XEmbed 托盘或 Indicator 宿主。
             tray_ok = self._x11_tray_manager_available()
+        if IS_LINUX:
+            self._linux_tray_checked = True
         # Linux 上托盘能不能用不影响右键菜单和快捷键；无论如何都发一次“无托盘”提示，
         # 区别只是提示前先等 4 秒。
         if not tray_ok:
@@ -11279,6 +11285,7 @@ class KotonePet(QWidget):
                 QTimer.singleShot(4000, self._show_linux_recovery_hint)
         elif IS_LINUX:
             log.info("检测到系统托盘（XEmbed / StatusNotifier）")
+            self._linux_show_help_hint()
         if not tray_ok:
             return
         self._tray = QSystemTrayIcon(self._make_tray_icon(), self)
