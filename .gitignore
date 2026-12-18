@@ -22,3 +22,7 @@ test_wardrobe.py
 # Linux 适配版：备份与本地缓存
 main.py.orig
 kotone_cache/
+
+# 安装脚本临时产物
+libs/
+libxcb-cursor0.deb
