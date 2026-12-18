@@ -121,6 +121,11 @@ try:
 except ImportError:
     winsound = None  # type: ignore
 
+try:
+    import linux_platform as _linux
+except ImportError:  # 打包版可能没有这个文件
+    _linux = None  # type: ignore
+
 
 # =============================================================================
 # 常量与路径配置（同时兼容源码直接运行与 PyInstaller 单文件 .exe 打包运行）
@@ -1073,6 +1078,16 @@ def _get_user32_typed():
     return u
 
 
+def foreground_fullscreen_rect() -> Optional[Tuple[float, float, float, float]]:
+    """Linux：当前全屏窗口的矩形（判断全屏自动隐藏用）；不是全屏返回 None。"""
+    if not IS_LINUX:
+        return None
+    try:
+        return _linux.foreground_fullscreen()
+    except Exception:
+        return None
+
+
 def foreground_fullscreen_monitor() -> Optional[int]:
     """
     若当前前台窗口是全屏程序（看视频 / 打游戏 / 演示 PPT），返回它所在显示器的句柄，否则返回 None。
@@ -1232,6 +1247,16 @@ def _physical_rect_to_logical(rect) -> Tuple[float, float, float, float]:
 
 def window_logical_rect(hwnd: int) -> Optional[Tuple[float, float, float, float]]:
     """窗口当前看得见的外框（不含 Win10/11 的隐形缩放边框），窗口已关闭/最小化/隐藏时返回 None。"""
+    if IS_LINUX:
+        if not hwnd:
+            return None
+        try:
+            for h, rect in _linux.enum_perchable_windows():
+                if h == hwnd:
+                    return rect
+            return None
+        except Exception:
+            return None
     if sys.platform != "win32" or not hwnd:
         return None
     try:
@@ -1252,6 +1277,11 @@ def window_logical_rect(hwnd: int) -> Optional[Tuple[float, float, float, float]
 
 def enum_perchable_windows() -> List[Tuple[int, Tuple[float, float, float, float]]]:
     """按从上到下的叠放顺序，列出可以让桌宠坐上去的普通程序窗口 [(hwnd, 逻辑矩形)]。"""
+    if IS_LINUX:
+        try:
+            return _linux.enum_perchable_windows()
+        except Exception:
+            return []
     if sys.platform != "win32":
         return []
     try:
@@ -4037,7 +4067,12 @@ def set_ui_theme(accent: str, dark: bool) -> bool:
 
 
 def system_prefers_dark() -> bool:
-    """Windows 的“应用模式”是不是深色（读注册表，读不到就当浅色）。"""
+    """Windows 读注册表 / Linux 读 GNOME color-scheme；读不到就当浅色。"""
+    if IS_LINUX:
+        try:
+            return bool(_linux.prefers_dark())
+        except Exception:
+            return False
     if sys.platform != "win32":
         return False
     try:
@@ -4058,7 +4093,7 @@ QMenu {
     margin: 8px;
     padding: 8px 6px;
     color: #5C282C;
-    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    font-family: "Microsoft YaHei UI", "Noto Sans CJK SC", "Segoe UI", sans-serif;
     font-size: 13px;
     font-weight: 600;
 }
@@ -4126,7 +4161,7 @@ QFrame#StatusCard {
 }
 QLabel {
     color: #5C282C;
-    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    font-family: "Microsoft YaHei UI", "Noto Sans CJK SC", "Segoe UI", sans-serif;
     background: transparent;
 }
 QLabel#TitleLbl {
@@ -4392,6 +4427,11 @@ def _get_idle_api():
 
 def user_idle_seconds() -> float:
     """距离用户上一次动鼠标/敲键盘过去了多少秒（用于判断人是否离开了电脑）。"""
+    if IS_LINUX:
+        try:
+            return float(_linux.idle_seconds())
+        except Exception:
+            return 0.0
     if sys.platform != "win32":
         return 0.0
     try:
@@ -4475,6 +4515,11 @@ def _open_audio_meter() -> bool:
 
 def audio_peak() -> Optional[float]:
     """系统默认播放设备当前的音量峰值 0~1；读不到时返回 None。每分钟重连一次，换耳机也能跟上。"""
+    if IS_LINUX:
+        try:
+            return _linux.audio_peak()
+        except Exception:
+            return None
     if sys.platform != "win32":
         return None
     now = time.time()
@@ -4507,6 +4552,11 @@ def audio_peak() -> Optional[float]:
 
 def autostart_command() -> str:
     """开机自启动要执行的命令：打包版直接启动 exe，源码版用无黑框的 pythonw 启动 main.py。"""
+    if IS_LINUX:
+        try:
+            return _linux.autostart_command()
+        except Exception:
+            return ""
     if IS_FROZEN:
         return f'"{os.path.abspath(sys.executable)}"'
     exe = sys.executable
@@ -4517,6 +4567,11 @@ def autostart_command() -> str:
 
 
 def read_autostart_value() -> Optional[str]:
+    if IS_LINUX:
+        try:
+            return _linux.read_autostart_value()
+        except Exception:
+            return None
     if sys.platform != "win32":
         return None
     try:
@@ -4531,6 +4586,12 @@ def read_autostart_value() -> Optional[str]:
 
 def set_autostart(enabled: bool) -> bool:
     """开启/关闭开机自启动，成功返回 True。"""
+    if IS_LINUX:
+        try:
+            return bool(_linux.set_autostart(enabled))
+        except Exception as exc:
+            log.warning("设置开机自启动失败: %s", exc)
+            return False
     if sys.platform != "win32":
         return False
     try:
@@ -4561,6 +4622,9 @@ def refresh_autostart_path() -> None:
 # =============================================================================
 # 全局快捷键（RegisterHotKey：在任何程序里按下都能叫她）
 # =============================================================================
+
+IS_LINUX = _linux is not None and getattr(_linux, "IS_LINUX", False)
+
 
 DEFAULT_HOTKEY_TOGGLE = "Ctrl+Alt+K"   # 显示 / 隐藏桌宠
 DEFAULT_HOTKEY_TODO = "Ctrl+Alt+D"     # 打开待办小本本（D = 待办；Ctrl+Alt+T 常被终端等程序占用）
@@ -4606,6 +4670,11 @@ def parse_hotkey(text: str) -> Optional[Tuple[int, int]]:
 
 
 def register_hotkey(hwnd: int, hotkey_id: int, text: str) -> bool:
+    if IS_LINUX:
+        try:
+            return bool(_linux.register_hotkey_listener(text, lambda: _linux_hotkey_callback(hotkey_id)))
+        except Exception:
+            return False
     if sys.platform != "win32":
         return False
     parsed = parse_hotkey(text)
@@ -4648,6 +4717,12 @@ class HotkeyEventFilter(QAbstractNativeEventFilter):
 
 
 def unregister_hotkey(hwnd: int, hotkey_id: int) -> None:
+    if IS_LINUX:
+        try:
+            _linux.unregister_all_hotkeys()
+        except Exception:
+            pass
+        return
     if sys.platform != "win32":
         return
     try:
@@ -4656,6 +4731,30 @@ def unregister_hotkey(hwnd: int, hotkey_id: int) -> None:
         u.UnregisterHotKey(hwnd, hotkey_id)
     except Exception:
         pass
+
+
+# Linux 的全局热键监听在非 Qt 线程里触发，通过队列切回 Qt 主线程执行（子线程里绝不能碰 Qt 对象）
+import collections as _collections
+_LINUX_HOTKEY_HANDLER = None
+_LINUX_HOTKEY_QUEUE: "_collections.deque[int]" = _collections.deque()
+_LINUX_HOTKEY_DRAIN = None
+
+
+def _linux_hotkey_callback(hotkey_id: int) -> None:
+    """Linux 热键触发（子线程）：只把事件放进队列，由主线程定时器取走执行。"""
+    _LINUX_HOTKEY_QUEUE.append(hotkey_id)
+
+
+def _linux_hotkey_drain() -> None:
+    """主线程定时器：把队列里攒着的热键事件交给桌宠处理。"""
+    handler = _LINUX_HOTKEY_HANDLER
+    while _LINUX_HOTKEY_QUEUE:
+        hid = _LINUX_HOTKEY_QUEUE.popleft()
+        if handler is not None:
+            try:
+                handler(hid)
+            except Exception:
+                log.exception("处理 Linux 热键失败")
 
 
 # =============================================================================
@@ -5430,7 +5529,7 @@ QLineEdit, QDateTimeEdit, QComboBox {
     padding: 4px 8px;
     background: #FFFFFF;
     color: #5C282C;
-    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    font-family: "Microsoft YaHei UI", "Noto Sans CJK SC", "Segoe UI", sans-serif;
     font-size: 12px;
     min-height: 20px;
 }
@@ -5448,7 +5547,7 @@ QPushButton#PrimaryBtn {
     border-radius: 10px;
     padding: 6px 14px;
     color: #FFFFFF;
-    font-family: "Microsoft YaHei UI", sans-serif;
+    font-family: "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
     font-size: 12px;
     font-weight: 700;
     background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #FF6B78, stop:1 #E33E4E);
@@ -5461,7 +5560,7 @@ QPushButton#ChipBtn, QPushButton#SecondaryBtn {
     border-radius: 9px;
     padding: 4px 9px;
     color: #B73240;
-    font-family: "Microsoft YaHei UI", sans-serif;
+    font-family: "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
     font-size: 11px;
     font-weight: 700;
     background: rgba(226, 91, 103, 32);
@@ -5479,7 +5578,7 @@ QListWidget {
     border-radius: 10px;
     background: #FFFFFF;
     color: #5C282C;
-    font-family: "Microsoft YaHei UI", sans-serif;
+    font-family: "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
     font-size: 12px;
     padding: 4px;
     outline: none;
@@ -5962,7 +6061,7 @@ class ReminderCard(QWidget):
 SETTINGS_EXTRA_QSS = """
 QCheckBox {
     color: #5C282C;
-    font-family: "Microsoft YaHei UI", sans-serif;
+    font-family: "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
     font-size: 12px;
     spacing: 6px;
 }
@@ -5972,7 +6071,7 @@ QSpinBox, QTimeEdit, QKeySequenceEdit {
     padding: 3px 6px;
     background: #FFFFFF;
     color: #5C282C;
-    font-family: "Microsoft YaHei UI", sans-serif;
+    font-family: "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
     font-size: 12px;
     min-height: 20px;
 }
@@ -6301,7 +6400,8 @@ class SettingsWindow(_DraggableCard):
         self.hk_todo = QKeySequenceEdit(QKeySequence(values.get("hotkey_todo", DEFAULT_HOTKEY_TODO)))
         self.hk_todo.setMaximumSequenceLength(1)
         field("打开待办", self.hk_todo)
-        hk_hint = QLabel("点一下输入框，再按下想要的组合键（需要带 Ctrl / Alt / Win）")
+        hk_hint = QLabel("点一下输入框，再按下想要的组合键（需要带 Ctrl / Alt / Win）"
+                         + ("" if sys.platform == "win32" else "\nLinux 下全局快捷键由后台监听实现，右键菜单/设置里修改后立即生效"))
         hk_hint.setObjectName("HintLbl")
         hk_hint.setWordWrap(True)
         grid.addWidget(hk_hint, row, 0, 1, 2)
@@ -6316,6 +6416,13 @@ class SettingsWindow(_DraggableCard):
         self.auto_check.setChecked(bool(values.get("autostart", False)))
         grid.addWidget(self.auto_check, row, 0, 1, 2)
         row += 1
+        if IS_LINUX:
+            tray_hint = QLabel("Linux 提示：系统托盘需要 GNOME 的 AppIndicator 扩展；"
+                               "没有托盘时用右键菜单或快捷键（Ctrl+Alt+K / Ctrl+Alt+D）")
+            tray_hint.setObjectName("HintLbl")
+            tray_hint.setWordWrap(True)
+            grid.addWidget(tray_hint, row, 0, 1, 2)
+            row += 1
 
         self.error_lbl = QLabel("")
         self.error_lbl.setObjectName("ErrorLbl")
@@ -6422,7 +6529,7 @@ QProgressBar#BadgeBar {
 QProgressBar#BadgeBar::chunk { border-radius: 3px; background: #F08C9B; }
 QLabel#WeekBig { font-size: 13px; color: #5C282C; }
 QPushButton#TabOn, QPushButton#TabOff {
-    border-radius: 10px; padding: 4px 14px; font-family: "Microsoft YaHei UI"; font-size: 12px; font-weight: 700;
+    border-radius: 10px; padding: 4px 14px; font-family: "Microsoft YaHei UI", "Noto Sans CJK SC"; font-size: 12px; font-weight: 700;
 }
 QPushButton#TabOn { background: #E34857; color: #FFFFFF; border: none; }
 QPushButton#TabOff { background: rgba(226, 91, 103, 30); color: #B73240; border: none; }
@@ -6624,6 +6731,8 @@ class FocusChart(QWidget):
             p.drawLine(QPointF(4, y), QPointF(w - 4, y))
         f = p.font()
         f.setFamily("Microsoft YaHei UI")
+        if sys.platform != "win32":
+            f.setFamilies(["Microsoft YaHei UI", "Noto Sans CJK SC", "Segoe UI"])
         f.setPixelSize(10)
         p.setFont(f)
         p.setPen(soft_c)
@@ -6817,7 +6926,7 @@ QLabel#ShopMsg { font-size: 12px; color: #C62839; min-height: 16px; }
 QPushButton#PrimaryBtn:disabled { background: #E9D9DA; color: #FFFFFF; }
 QPushButton#OwnedBtn {
     border: none; border-radius: 10px; padding: 6px 10px; background: #F3ECEC; color: #9A8585;
-    font-family: "Microsoft YaHei UI"; font-size: 12px; font-weight: 700;
+    font-family: "Microsoft YaHei UI", "Noto Sans CJK SC"; font-size: 12px; font-weight: 700;
 }
 """
 
@@ -7625,6 +7734,8 @@ class GachaStage(QWidget):
         if self.count > 1 and not opened:
             p.setPen(QColor("#FFFFFF") if self.best != "N" else QColor("#9A8585"))
             f = QFont("Microsoft YaHei UI", max(7, int(8 * s)), QFont.Weight.Black)
+            if sys.platform != "win32":
+                f.setFamilies(["Microsoft YaHei UI", "Noto Sans CJK SC", "Segoe UI"])
             p.setFont(f)
             p.drawText(QRectF(-cr, -cr * 0.95, cr * 2, cr * 0.9), Qt.AlignmentFlag.AlignCenter, "×10")
         p.restore()
@@ -7696,7 +7807,10 @@ class GachaStage(QWidget):
         p.setPen(QPen(QColor(border), (2.4 if rarity in ("SR", "SSR") else 1.4) * s))
         p.drawRoundedRect(rect, 9 * s, 9 * s)
         p.setPen(QColor(text))
-        p.setFont(QFont("Microsoft YaHei UI", max(6, int((10 if big else 7) * s)), QFont.Weight.Black))
+        _f = QFont("Microsoft YaHei UI", max(6, int((10 if big else 7) * s)), QFont.Weight.Black)
+        if sys.platform != "win32":
+            _f.setFamilies(["Microsoft YaHei UI", "Noto Sans CJK SC", "Segoe UI"])
+        p.setFont(_f)
         p.drawText(QRectF(-w / 2, -h / 2 + 2 * s, w, h * 0.2), Qt.AlignmentFlag.AlignCenter, rarity)
         ef = QFont("Segoe UI Emoji")
         ef.setPixelSize(max(10, int((34 if big else 22) * s)))
@@ -7704,13 +7818,18 @@ class GachaStage(QWidget):
         p.drawText(QRectF(-w / 2, -h * 0.28, w, h * 0.4), Qt.AlignmentFlag.AlignCenter, str(r["icon"]))
         p.setPen(QColor("#5C282C"))
         nf = QFont("Microsoft YaHei UI", max(6, int((9 if big else 6.5) * s)), QFont.Weight.Bold)
+        if sys.platform != "win32":
+            nf.setFamilies(["Microsoft YaHei UI", "Noto Sans CJK SC", "Segoe UI"])
         p.setFont(nf)
         name = p.fontMetrics().elidedText(str(r["name"]), Qt.TextElideMode.ElideRight, int(w - 4 * s))
         p.drawText(QRectF(-w / 2 + 2 * s, h * 0.13, w - 4 * s, h * 0.18), Qt.AlignmentFlag.AlignCenter, name)
         note = str(r.get("note", ""))
         if note:
             p.setPen(QColor(text))
-            p.setFont(QFont("Microsoft YaHei UI", max(5, int((8 if big else 5.5) * s))))
+            _f5 = QFont("Microsoft YaHei UI", max(5, int((8 if big else 5.5) * s)))
+            if sys.platform != "win32":
+                _f5.setFamilies(["Microsoft YaHei UI", "Noto Sans CJK SC", "Segoe UI"])
+            p.setFont(_f5)
             p.drawText(QRectF(-w / 2, h * 0.31, w, h * 0.16), Qt.AlignmentFlag.AlignCenter, note)
         p.restore()
 
@@ -7831,7 +7950,10 @@ class WheelWidget(QWidget):
             p.setPen(QPen(QColor("#E3D3D5"), 1.5))
             p.drawEllipse(rect)
             p.setPen(QColor("#B5838A"))
-            p.setFont(QFont("Microsoft YaHei UI", 12, QFont.Weight.Bold))
+            _f12 = QFont("Microsoft YaHei UI", 12, QFont.Weight.Bold)
+            if sys.platform != "win32":
+                _f12.setFamilies(["Microsoft YaHei UI", "Noto Sans CJK SC", "Segoe UI"])
+            p.setFont(_f12)
             p.drawText(QRectF(cx - R, cy - R * 0.78, 2 * R, R * 0.62), Qt.AlignmentFlag.AlignCenter,
                        "在右边填好\n至少 2 个选项就能转啦~")
         else:
@@ -7855,6 +7977,8 @@ class WheelWidget(QWidget):
                 chord = 2.0 * (R * 0.62) * math.sin(math.radians(min(span, 179.0)) / 2.0)
                 px = int(np.clip(chord * 0.5, 9, 17))
                 f = QFont("Microsoft YaHei UI")
+                if sys.platform != "win32":
+                    f.setFamilies(["Microsoft YaHei UI", "Noto Sans CJK SC", "Segoe UI"])
                 f.setPixelSize(px)
                 f.setBold(True)
                 p.setFont(f)
@@ -7879,6 +8003,8 @@ class WheelWidget(QWidget):
         p.drawEllipse(QPointF(cx, cy), 24, 24)
         p.setPen(QColor("#FFFFFF"))
         f = QFont("Microsoft YaHei UI")
+        if sys.platform != "win32":
+            f.setFamilies(["Microsoft YaHei UI", "Noto Sans CJK SC", "Segoe UI"])
         f.setPixelSize(15)
         f.setBold(True)
         p.setFont(f)
@@ -7908,7 +8034,7 @@ QPushButton#DelBtn {
 }
 QPushButton#DelBtn:hover { background: rgba(226, 91, 103, 80); }
 QPushButton#SpinBtn {
-    border: none; border-radius: 14px; padding: 8px 34px; font-family: "Microsoft YaHei UI"; font-size: 15px;
+    border: none; border-radius: 14px; padding: 8px 34px; font-family: "Microsoft YaHei UI", "Noto Sans CJK SC"; font-size: 15px;
     font-weight: 800; color: #FFFFFF;
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #FF6B78, stop:1 #E33E4E);
 }
@@ -8357,7 +8483,10 @@ class OmikujiTube(QWidget):
                 p.drawPath(path)
         elif not self._running:
             p.setPen(QColor("#B5838A"))
-            p.setFont(QFont("Microsoft YaHei UI", 10))
+            _f10 = QFont("Microsoft YaHei UI", 10)
+            if sys.platform != "win32":
+                _f10.setFamilies(["Microsoft YaHei UI", "Noto Sans CJK SC", "Segoe UI"])
+            p.setFont(_f10)
             p.drawText(QRectF(0, 6, self.width(), 24), Qt.AlignmentFlag.AlignCenter, "诚心默念想问的事…")
         p.end()
 
@@ -8370,17 +8499,17 @@ QFrame#OmiPaper {
 }
 QFrame#OmiInner { background: transparent; border: 1px solid rgba(200, 16, 46, 90); border-radius: 5px; }
 QLabel { background: transparent; }
-QLabel#OmiTag { font-family: "KaiTi", "Microsoft YaHei UI"; font-size: 17px; font-weight: 800; color: #C8102E; }
-QLabel#OmiNo { font-family: "Microsoft YaHei UI"; font-size: 13px; font-weight: 700; color: #8A4A50; }
-QLabel#OmiDate { font-family: "Microsoft YaHei UI"; font-size: 15px; font-weight: 700; color: #4A2226; }
-QLabel#OmiGz { font-family: "Microsoft YaHei UI"; font-size: 13px; font-weight: 600; color: #9A2A36; }
+QLabel#OmiTag { font-family: "KaiTi", "Microsoft YaHei UI", "Noto Sans CJK SC"; font-size: 17px; font-weight: 800; color: #C8102E; }
+QLabel#OmiNo { font-family: "Microsoft YaHei UI", "Noto Sans CJK SC"; font-size: 13px; font-weight: 700; color: #8A4A50; }
+QLabel#OmiDate { font-family: "Microsoft YaHei UI", "Noto Sans CJK SC"; font-size: 15px; font-weight: 700; color: #4A2226; }
+QLabel#OmiGz { font-family: "Microsoft YaHei UI", "Noto Sans CJK SC"; font-size: 13px; font-weight: 600; color: #9A2A36; }
 QLabel#OmiStamp {
-    font-family: "Microsoft YaHei UI"; font-size: 13px; font-weight: 800; color: #C8102E;
+    font-family: "Microsoft YaHei UI", "Noto Sans CJK SC"; font-size: 13px; font-weight: 800; color: #C8102E;
     border: 2px solid #C8102E; border-radius: 6px; padding: 1px 6px;
 }
-QLabel#OmiHead { font-family: "Microsoft YaHei UI"; font-size: 13px; font-weight: 800; color: #C8102E; }
-QLabel#OmiText { font-family: "Microsoft YaHei UI"; font-size: 13px; color: #3A1A1E; }
-QLabel#OmiSmall { font-family: "Microsoft YaHei UI"; font-size: 12px; color: #5C282C; }
+QLabel#OmiHead { font-family: "Microsoft YaHei UI", "Noto Sans CJK SC"; font-size: 13px; font-weight: 800; color: #C8102E; }
+QLabel#OmiText { font-family: "Microsoft YaHei UI", "Noto Sans CJK SC"; font-size: 13px; color: #3A1A1E; }
+QLabel#OmiSmall { font-family: "Microsoft YaHei UI", "Noto Sans CJK SC"; font-size: 12px; color: #5C282C; }
 QFrame#OmiLine { background: rgba(200, 16, 46, 120); max-height: 1px; min-height: 1px; border: none; }
 """
 
@@ -8474,7 +8603,7 @@ class OmikujiWindow(_DraggableCard):
         mid = QHBoxLayout()
         mid.addStretch()
         big = QLabel(lv.name)
-        big.setStyleSheet(f'font-family: "KaiTi", "Microsoft YaHei UI"; font-size: 52px; font-weight: 900; color: {lv.color};')
+        big.setStyleSheet(f'font-family: "KaiTi", "Microsoft YaHei UI", "Noto Sans CJK SC"; font-size: 52px; font-weight: 900; color: {lv.color};')
         mid.addWidget(big)
         if data.get("tied"):
             stamp = QLabel("🎀 已化解 · 转吉")
@@ -8675,6 +8804,15 @@ def _dpapi(data: bytes, protect: bool) -> Optional[bytes]:
 def protect_secret(text: str) -> str:
     if not text:
         return ""
+    if IS_LINUX:
+        try:
+            enc = _linux.protect_secret(text)
+            if enc is not None:
+                return enc
+        except Exception:
+            pass
+        log.warning("本机没有可用的加密库（cryptography），API key 只做了简单编码")
+        return "b64:" + base64.b64encode(text.encode("utf-8")).decode("ascii")
     enc = _dpapi(text.encode("utf-8"), True)
     if enc is not None:
         return "dpapi:" + base64.b64encode(enc).decode("ascii")
@@ -8684,6 +8822,8 @@ def protect_secret(text: str) -> str:
 
 def unprotect_secret(stored: str) -> str:
     try:
+        if IS_LINUX:
+            return _linux.unprotect_secret(stored)
         if stored.startswith("dpapi:"):
             raw = _dpapi(base64.b64decode(stored[6:]), False)
             return raw.decode("utf-8") if raw is not None else ""
@@ -9244,7 +9384,7 @@ QLabel#MsgErr {
 QLabel#ThinkLbl { color: #C62839; font-size: 12px; }
 QPushButton#MiniBtn {
     border: none; border-radius: 9px; padding: 3px 9px; background: rgba(226, 91, 103, 30);
-    color: #B73240; font-family: "Microsoft YaHei UI"; font-size: 11px; font-weight: 700;
+    color: #B73240; font-family: "Microsoft YaHei UI", "Noto Sans CJK SC"; font-size: 11px; font-weight: 700;
 }
 QPushButton#MiniBtn:hover { background: rgba(226, 91, 103, 70); }
 QLineEdit#ChatInput { min-height: 26px; font-size: 13px; }
@@ -10524,8 +10664,19 @@ class KotonePet(QWidget):
         self._menu_info_button: Optional[QPushButton] = None
         self._hotkeys_active: List[str] = []
         refresh_autostart_path()
-        self._hotkey_filter = HotkeyEventFilter(int(self.winId()), self._on_hotkey)
-        QApplication.instance().installNativeEventFilter(self._hotkey_filter)
+        if IS_LINUX:
+            global _LINUX_HOTKEY_HANDLER, _LINUX_HOTKEY_DRAIN
+            _LINUX_HOTKEY_HANDLER = self._on_hotkey
+            self._hotkey_filter = None
+            if _LINUX_HOTKEY_DRAIN is None:
+                t = QTimer(self)
+                t.setInterval(80)
+                t.timeout.connect(_linux_hotkey_drain)
+                t.start()
+                _LINUX_HOTKEY_DRAIN = t
+        else:
+            self._hotkey_filter = HotkeyEventFilter(int(self.winId()), self._on_hotkey)
+            QApplication.instance().installNativeEventFilter(self._hotkey_filter)
         hotkey_problems = self.apply_hotkeys()
         self._rebuild_tray_menu()   # 托盘提示里写上快捷键
         if hotkey_problems:
@@ -11072,8 +11223,21 @@ class KotonePet(QWidget):
         p.end()
         return QIcon(pm)
 
+    def _show_linux_recovery_hint(self) -> None:
+        """Linux 上没开托盘时给个提示：右键菜单 + 快捷键就能操作用。"""
+        try:
+            self._show_bubble("按 " + self.hotkey_toggle + " 可以把我藏起来 / 叫出来♪", duration=4.0)
+        except Exception:
+            pass
+        log.info("Linux 提示：%s 显示/隐藏，%s 打开待办；右键菜单里还有设置和退出",
+                 self.hotkey_toggle, self.hotkey_todo)
+
     def _setup_tray(self) -> None:
         if not QSystemTrayIcon.isSystemTrayAvailable():
+            if IS_LINUX:
+                log.info("系统托盘不可用（GNOME 需要 AppIndicator 扩展），"
+                         "请用右键菜单或快捷键操作桌宠")
+                QTimer.singleShot(4000, self._show_linux_recovery_hint)
             return
         self._tray = QSystemTrayIcon(self._make_tray_icon(), self)
         self._tray.setToolTip("Kotone 圣诞棉花娃娃桌宠")
@@ -11906,6 +12070,9 @@ class KotonePet(QWidget):
         """前台是全屏程序且与桌宠在同一块屏幕上时自动隐藏，退出全屏后自动回来。"""
         if self._hidden_by_user:
             return   # 用快捷键藏起来的，不由全屏检测来叫出来
+        if IS_LINUX:
+            self._update_fullscreen_hide_linux()
+            return
         fs_mon = foreground_fullscreen_monitor() if self.auto_hide_fullscreen else None
 
         # 用户在全屏时手动唤出了她：直到全屏连续结束 5 秒前都不再自动隐藏
@@ -11941,9 +12108,47 @@ class KotonePet(QWidget):
             self.show()
             self._set_fps_mode("fast")
 
+    def _update_fullscreen_hide_linux(self) -> None:
+        """Linux 版全屏自动隐藏：比较前台全屏窗口矩形与桌宠窗口是否相交。"""
+        fs_rect = foreground_fullscreen_rect() if self.auto_hide_fullscreen else None
+        if self._fullscreen_override:
+            if fs_rect is None:
+                self._fullscreen_clear_count += 1
+                if self._fullscreen_clear_count >= 5:
+                    self._fullscreen_override = False
+            else:
+                self._fullscreen_clear_count = 0
+            fs_rect = None
+        should_hide = False
+        if fs_rect is not None and self.state != STATE_LIFTED and not self._left_pressed:
+            fl, ft, fr, fb = fs_rect
+            pl, pt, pr, pb = (float(self.x()), float(self.y()),
+                              float(self.x() + self.width()), float(self.y() + self.height()))
+            overlap_x = min(fr, pr) - max(fl, pl)
+            overlap_y = min(fb, pb) - max(ft, pt)
+            should_hide = overlap_x > 0 and overlap_y > 0
+
+        if should_hide and not self._hidden_for_fullscreen:
+            self._hidden_for_fullscreen = True
+            log.info("检测到全屏程序，自动隐藏")
+            if self._grooving:
+                self._stop_groove()
+            stop_sound()
+            self.hide()
+            if self._status_card is not None and self._status_card.isVisible():
+                self._status_card.hide()
+            if self.snow_overlay is not None:
+                self.snow_overlay._elapsed_sec = self.snow_overlay.DURATION_SEC
+        elif not should_hide and self._hidden_for_fullscreen:
+            self._hidden_for_fullscreen = False
+            log.info("全屏结束，重新出现")
+            self.show()
+            self._set_fps_mode("fast")
+
     def _cancel_fullscreen_hide(self) -> None:
         """托盘点击 / 再次双击 exe 等手动唤出时调用：暂时不再被全屏自动隐藏。"""
-        if self._hidden_for_fullscreen or foreground_fullscreen_monitor() is not None:
+        if self._hidden_for_fullscreen or (foreground_fullscreen_rect() is not None if IS_LINUX
+                                           else foreground_fullscreen_monitor() is not None):
             self._fullscreen_override = True
             self._fullscreen_clear_count = 0
         self._hidden_for_fullscreen = False
@@ -12225,11 +12430,16 @@ class KotonePet(QWidget):
             if register_hotkey(hwnd, hid, seq):
                 self._hotkeys_active.append(seq)
             else:
-                problems.append(f"“{label}”的快捷键 {seq} 被别的程序占用了，换一个试试")
+                hint = "被别的程序占用了" if not IS_LINUX else "注册失败（请检查组合键是否带 Ctrl / Alt，且为字母、数字或 F1~F24）"
+                problems.append(f"“{label}”的快捷键 {seq} {hint}，换一个试试")
         log.info("快捷键：已注册 %s；失败 %d 个", self._hotkeys_active, len(problems))
         return problems
 
     def _on_hotkey(self, hotkey_id: int) -> None:
+        # 在 Qt 事件循环里由主线程定时器统一处理，这里只做防御：主线程外运行就直接忽略并记日志
+        if threading.current_thread() is not threading.main_thread():
+            log.warning("忽略非主线程的热键回调（线程=%s）", threading.current_thread().name)
+            return
         if hotkey_id == HOTKEY_ID_TOGGLE:
             self.toggle_visibility_by_user()
         elif hotkey_id == HOTKEY_ID_TODO:
@@ -14164,7 +14374,10 @@ class KotonePet(QWidget):
         focus = self.pomo_phase == "focus"
         text = f"{'🍅' if focus else '☕'} {mm:02d}:{ss:02d}"
         painter.save()
-        painter.setFont(QFont("Microsoft YaHei UI", 9, QFont.Weight.Bold))
+        _f9 = QFont("Microsoft YaHei UI", 9, QFont.Weight.Bold)
+        if sys.platform != "win32":
+            _f9.setFamilies(["Microsoft YaHei UI", "Noto Sans CJK SC", "Segoe UI"])
+        painter.setFont(_f9)
         fm = painter.fontMetrics()
         w = fm.horizontalAdvance(text) + 16
         h = fm.height() + 6
@@ -14891,6 +15104,8 @@ class KotonePet(QWidget):
 
         font_pt = max(9, min(12, int(round(self.display_height * 0.056))))
         font = QFont("Microsoft YaHei UI", font_pt, QFont.Weight.Bold)
+        if sys.platform != "win32":
+            font.setFamilies(["Microsoft YaHei UI", "Noto Sans CJK SC", "Segoe UI"])
         painter.save()
         painter.setOpacity(alpha)
         painter.setFont(font)
@@ -15048,6 +15263,8 @@ class KotonePet(QWidget):
             painter.drawText(QRectF(-s * 1.2, -s * 1.2, s * 2.4, s * 2.4), Qt.AlignmentFlag.AlignCenter, pt.text)
         elif pt.kind == "float_text":
             font = QFont("Microsoft YaHei UI", max(9, int(round(pt.size))), QFont.Weight.Bold)
+            if sys.platform != "win32":
+                font.setFamilies(["Microsoft YaHei UI", "Noto Sans CJK SC", "Segoe UI"])
             painter.setFont(font)
             fm = painter.fontMetrics()
             tw = fm.horizontalAdvance(pt.text)
@@ -15224,7 +15441,7 @@ class KotonePet(QWidget):
 
     def _try_land_on_window(self, prev_y: float, new_y: float) -> bool:
         """脚从 prev_y 落到 new_y 的过程中如果穿过某个（没被别的窗口挡住的）窗口顶边，就坐上去。"""
-        if self.perch_hwnd is not None or sys.platform != "win32":
+        if self.perch_hwnd is not None or (sys.platform != "win32" and not IS_LINUX):
             return False
         now = time.time()
         if self.state == STATE_FALLING and now - self._perch_snapshot_ts > 0.25:
@@ -15350,7 +15567,7 @@ class KotonePet(QWidget):
 
     def _find_window_hop(self) -> Optional[dict]:
         """找一个旁边更低、离得不远的窗口，返回跳跃计划（随机挑一个，近的更容易被挑中）。"""
-        if self.perch_hwnd is None or self.perch_rect is None or sys.platform != "win32":
+        if self.perch_hwnd is None or self.perch_rect is None or (sys.platform != "win32" and not IS_LINUX):
             return None
         cands = enum_perchable_windows()
         self._perch_candidates = cands
@@ -15913,7 +16130,7 @@ class KotonePet(QWidget):
             QWidget#MenuHeader { background: transparent; }
             QLabel#MenuSummary {
                 color: #B8424F;
-                font-family: "Microsoft YaHei UI", sans-serif;
+                font-family: "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
                 font-size: 12px;
                 font-weight: 600;
                 background-color: rgba(255, 232, 235, 150);
@@ -16177,7 +16394,7 @@ class KotonePet(QWidget):
             QWidget { background: transparent; }
             QLabel {
                 color: #6B3136;
-                font-family: "Microsoft YaHei UI", sans-serif;
+                font-family: "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
                 font-size: 12px;
                 font-weight: 700;
             }
@@ -16738,7 +16955,8 @@ class KotonePet(QWidget):
         hwnd = int(self.winId())
         for hid in (HOTKEY_ID_TOGGLE, HOTKEY_ID_TODO):
             unregister_hotkey(hwnd, hid)
-        QApplication.instance().removeNativeEventFilter(self._hotkey_filter)
+        if self._hotkey_filter is not None:
+            QApplication.instance().removeNativeEventFilter(self._hotkey_filter)
         if self.snow_overlay is not None:
             self.snow_overlay.close()
             self.snow_overlay = None

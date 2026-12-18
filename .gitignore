@@ -18,3 +18,7 @@ dist/
 
 # 空的临时测试文件
 test_wardrobe.py
+
+# Linux 适配版：备份与本地缓存
+main.py.orig
+kotone_cache/
