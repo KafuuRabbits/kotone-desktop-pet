@@ -1,0 +1,35 @@
+name: Linux smoke test
+
+on:
+  push:
+    branches: [linux, main]
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Install system libs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxcb-cursor0 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-render-util0 libxkbcommon-x11-0 libegl1 libgl1 xvfb
+      - name: Install Python deps
+        run: |
+          python -m pip install -U pip
+          pip install -r requirements.txt cryptography
+      - name: Import + start offscreen
+        run: |
+          python -c "import main, linux_platform; print('import ok')"
+          xvfb-run -a timeout 12 python main.py &
+          sleep 8
+          python -c "
+          import subprocess
+          out = subprocess.run(['pgrep','-af','main.py'], capture_output=True, text=True).stdout
+          print(out)
+          assert 'main.py' in out
+          "
